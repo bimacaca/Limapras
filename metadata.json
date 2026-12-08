@@ -1,0 +1,6 @@
+{
+  "name": "LIMAPRAS - Sistem Informasi Sarana & Prasarana SMKN 5 Tangerang",
+  "description": "Sistem Informasi Manajemen Sarana dan Prasarana SMKN 5 Kabupaten Tangerang v1.0 dengan pelacakan aset individual, peminjaman multi-barang, reservasi ruangan anti-bentrok, perbaikan aset, audit log, dan RBAC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
