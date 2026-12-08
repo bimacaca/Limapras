@@ -4,9 +4,5 @@ dist/
 coverage/
 .DS_Store
 *.log
-*.limapras.db
 .env*
 !.env.example
-data/limapras.db
-data/limapras.db.tmp
-data/limapras.db
