@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { query, queryOne, execute, runTransaction } from '../db/database.js';
 import { authenticateToken, requireAnyRole, AuthenticatedRequest } from '../auth/auth.js';
 import { logAudit } from '../services/audit.service.js';
+import { softDeleteRecord } from '../services/soft-delete.service.js';
 
 const router = express.Router();
 
@@ -370,10 +371,10 @@ router.post(
       runTransaction(() => {
         // If force_override, remove or reassign previous conflicts
         if (existingRoomAllocation && force_override) {
-          execute('DELETE FROM penempatan_kelas WHERE id = ?', [existingRoomAllocation.id]);
+          softDeleteRecord('penempatan_kelas', existingRoomAllocation.id, `Penempatan kelas ${existingRoomAllocation.nama_kelas}`, req.user!.id, req.user!.username);
         }
         if (existingClassName && force_override && (!existingRoomAllocation || existingClassName.id !== existingRoomAllocation.id)) {
-          execute('DELETE FROM penempatan_kelas WHERE id = ?', [existingClassName.id]);
+          softDeleteRecord('penempatan_kelas', existingClassName.id, `Penempatan kelas ${existingClassName.nama_kelas}`, req.user!.id, req.user!.username);
         }
 
         execute(
@@ -463,7 +464,7 @@ router.put(
 
       runTransaction(() => {
         if (conflictRoom && force_override) {
-          execute('DELETE FROM penempatan_kelas WHERE id = ?', [conflictRoom.id]);
+          softDeleteRecord('penempatan_kelas', conflictRoom.id, `Penempatan kelas ${conflictRoom.nama_kelas}`, req.user!.id, req.user!.username);
         }
 
         execute(
@@ -530,7 +531,7 @@ router.delete(
       }
 
       runTransaction(() => {
-        execute('DELETE FROM penempatan_kelas WHERE id = ?', [id]);
+        softDeleteRecord('penempatan_kelas', id, `Penempatan kelas ${existing.nama_kelas}`, req.user!.id, req.user!.username);
       });
 
       logAudit({

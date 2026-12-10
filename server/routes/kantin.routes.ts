@@ -1,8 +1,9 @@
 import express from 'express';
-import { query, queryAll, queryOne, execute } from '../db/database.js';
+import { query, queryAll, queryOne, execute, runTransaction } from '../db/database.js';
 import { authenticateToken, requirePermission, AuthenticatedRequest } from '../auth/auth.js';
 import { logAudit } from '../services/audit.service.js';
 import { broadcastRealtimeEvent } from '../realtime.js';
+import { softDeleteRecord } from '../services/soft-delete.service.js';
 
 const router = express.Router();
 
@@ -359,7 +360,15 @@ router.delete('/kios/:id', authenticateToken, requirePermission('barang.manage')
       return res.status(404).json({ error: 'Kios tidak ditemukan' });
     }
 
-    execute('DELETE FROM kantin_kios WHERE id = ?', [id]);
+    const menus = queryAll<any>('SELECT id, nama_menu, kode_menu FROM kantin_menu WHERE kios_id = ?', [id]);
+    const inspections = queryAll<any>('SELECT id, nomor_inspeksi FROM kantin_inspeksi WHERE kios_id = ?', [id]);
+    const invoices = queryAll<any>('SELECT id, nomor_invoice FROM kantin_tagihan WHERE kios_id = ?', [id]);
+    runTransaction(() => {
+      menus.forEach(menu => softDeleteRecord('kantin_menu', menu.id, `${menu.nama_menu} (${menu.kode_menu})`, req.user!.id, req.user!.username));
+      inspections.forEach(item => softDeleteRecord('kantin_inspeksi', item.id, `Inspeksi ${item.nomor_inspeksi}`, req.user!.id, req.user!.username));
+      invoices.forEach(item => softDeleteRecord('kantin_tagihan', item.id, `Tagihan ${item.nomor_invoice}`, req.user!.id, req.user!.username));
+      softDeleteRecord('kantin_kios', id, `${(kios as any).nama_kios} (${(kios as any).kode})`, req.user!.id, req.user!.username);
+    });
 
     logAudit({
       user_id: req.user!.id,
@@ -566,7 +575,9 @@ router.put('/menu/:id', authenticateToken, requirePermission('barang.manage'), (
 router.delete('/menu/:id', authenticateToken, requirePermission('barang.manage'), (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    execute('DELETE FROM kantin_menu WHERE id = ?', [id]);
+    const menu = queryOne<any>('SELECT * FROM kantin_menu WHERE id = ?', [id]);
+    if (!menu) return res.status(404).json({ error: 'Menu tidak ditemukan.' });
+    softDeleteRecord('kantin_menu', id, `${menu.nama_menu} (${menu.kode_menu})`, req.user!.id, req.user!.username);
     res.json({ message: 'Menu berhasil dihapus' });
   } catch (err: any) {
     res.status(500).json({ error: 'Gagal menghapus menu: ' + err?.message });
@@ -731,7 +742,9 @@ router.post('/inspeksi', authenticateToken, requirePermission('barang.manage'), 
 router.delete('/inspeksi/:id', authenticateToken, requirePermission('barang.manage'), (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    execute('DELETE FROM kantin_inspeksi WHERE id = ?', [id]);
+    const inspeksi = queryOne<any>('SELECT * FROM kantin_inspeksi WHERE id = ?', [id]);
+    if (!inspeksi) return res.status(404).json({ error: 'Data inspeksi tidak ditemukan.' });
+    softDeleteRecord('kantin_inspeksi', id, `Inspeksi ${inspeksi.nomor_inspeksi}`, req.user!.id, req.user!.username);
     res.json({ message: 'Data inspeksi berhasil dihapus' });
   } catch (err: any) {
     res.status(500).json({ error: 'Gagal menghapus data inspeksi: ' + err?.message });
@@ -948,7 +961,9 @@ router.put('/tagihan/:id/bayar', authenticateToken, requirePermission('barang.ma
 router.delete('/tagihan/:id', authenticateToken, requirePermission('barang.manage'), (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    execute('DELETE FROM kantin_tagihan WHERE id = ?', [id]);
+    const tagihan = queryOne<any>('SELECT * FROM kantin_tagihan WHERE id = ?', [id]);
+    if (!tagihan) return res.status(404).json({ error: 'Tagihan tidak ditemukan.' });
+    softDeleteRecord('kantin_tagihan', id, `Tagihan ${tagihan.nomor_invoice}`, req.user!.id, req.user!.username);
     res.json({ message: 'Tagihan berhasil dihapus' });
   } catch (err: any) {
     res.status(500).json({ error: 'Gagal menghapus tagihan: ' + err?.message });
@@ -958,12 +973,16 @@ router.delete('/tagihan/:id', authenticateToken, requirePermission('barang.manag
 // POST /api/kantin/seed-default
 router.post('/seed-default', authenticateToken, async (req: AuthenticatedRequest, res) => {
   try {
-    const { getDatabase } = await import('../db/database.js');
-    const db = await getDatabase();
-    db.run('DELETE FROM kantin_tagihan;');
-    db.run('DELETE FROM kantin_inspeksi;');
-    db.run('DELETE FROM kantin_menu;');
-    db.run('DELETE FROM kantin_kios;');
+    const invoices = queryAll<any>('SELECT id, nomor_invoice FROM kantin_tagihan');
+    const inspections = queryAll<any>('SELECT id, nomor_inspeksi FROM kantin_inspeksi');
+    const menus = queryAll<any>('SELECT id, nama_menu, kode_menu FROM kantin_menu');
+    const kiosks = queryAll<any>('SELECT id, nama_kios, kode FROM kantin_kios');
+    runTransaction(() => {
+      invoices.forEach(item => softDeleteRecord('kantin_tagihan', item.id, `Tagihan ${item.nomor_invoice}`, req.user!.id, req.user!.username));
+      inspections.forEach(item => softDeleteRecord('kantin_inspeksi', item.id, `Inspeksi ${item.nomor_inspeksi}`, req.user!.id, req.user!.username));
+      menus.forEach(item => softDeleteRecord('kantin_menu', item.id, `${item.nama_menu} (${item.kode_menu})`, req.user!.id, req.user!.username));
+      kiosks.forEach(item => softDeleteRecord('kantin_kios', item.id, `${item.nama_kios} (${item.kode})`, req.user!.id, req.user!.username));
+    });
     // await seedKantinData();
 
     logAudit({

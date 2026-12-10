@@ -53,7 +53,7 @@ export const ReservasiFormModal: React.FC<ReservasiFormModalProps> = ({
         catatan: catatan.trim()
       });
 
-      showToast('Reservasi ruangan berhasil diajukan! Jadwal tidak bentrok.', 'success');
+      showToast('Reservasi ruangan berhasil dibuat dan langsung terjadwal tanpa menunggu persetujuan.', 'success');
       onSuccess();
       onClose();
     } catch (err: any) {

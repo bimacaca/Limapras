@@ -10,8 +10,6 @@ import {
   User,
   Phone,
   FileText,
-  CheckCircle2,
-  XCircle,
   CheckCheck,
   Ban,
   Trash2,
@@ -22,7 +20,6 @@ interface ReservasiDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   reservasi: ReservasiRuangan | null;
-  onApprove?: (id: string, status: 'APPROVED' | 'REJECTED') => void;
   onComplete?: (id: string) => void;
   onCancel?: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -32,7 +29,6 @@ export const ReservasiDetailModal: React.FC<ReservasiDetailModalProps> = ({
   isOpen,
   onClose,
   reservasi,
-  onApprove,
   onComplete,
   onCancel,
   onDelete
@@ -43,8 +39,8 @@ export const ReservasiDetailModal: React.FC<ReservasiDetailModalProps> = ({
   if (!isOpen || !reservasi) return null;
 
   const isOwner = user?.id === reservasi.pemohon_id;
-  const isPending = reservasi.status === 'PENDING';
   const isApproved = reservasi.status === 'APPROVED';
+  const isInUse = reservasi.status === 'IN_USE';
 
   const handlePrint = () => {
     window.print();
@@ -53,11 +49,13 @@ export const ReservasiDetailModal: React.FC<ReservasiDetailModalProps> = ({
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'APPROVED':
-        return <span className="px-3 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full text-xs font-bold">DISETUJUI / AKTIF</span>;
+        return <span className="px-3 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full text-xs font-bold">TERJADWAL / AKTIF</span>;
       case 'PENDING':
-        return <span className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-xs font-bold">MENUNGGU VERIFIKASI</span>;
+        return <span className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-xs font-bold">AKAN DIAKTIFKAN OTOMATIS</span>;
+      case 'IN_USE':
+        return <span className="px-3 py-1 bg-blue-50 text-blue-800 border border-blue-200 rounded-full text-xs font-bold">SEDANG DIGUNAKAN</span>;
       case 'COMPLETED':
-        return <span className="px-3 py-1 bg-blue-50 text-blue-800 border border-blue-200 rounded-full text-xs font-bold">SELESAI DIPAKAI</span>;
+        return <span className="px-3 py-1 bg-slate-100 text-slate-700 border border-slate-300 rounded-full text-xs font-bold">SELESAI</span>;
       case 'CANCELLED':
         return <span className="px-3 py-1 bg-slate-100 text-slate-700 border border-slate-300 rounded-full text-xs font-bold">DIBATALKAN</span>;
       case 'REJECTED':
@@ -169,50 +167,20 @@ export const ReservasiDetailModal: React.FC<ReservasiDetailModalProps> = ({
 
         {/* Actions Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-colors flex items-center gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Cetak Izin Reservasi
-          </button>
-
           <div className="flex items-center gap-2 flex-wrap ml-auto">
-            {isPending && canManage && onApprove && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onApprove(reservasi.id, 'APPROVED')}
-                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Setujui Booking
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onApprove(reservasi.id, 'REJECTED')}
-                  className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-                >
-                  <XCircle className="w-4 h-4" />
-                  Tolak Booking
-                </button>
-              </>
-            )}
-
-            {isApproved && onComplete && (canManage || isOwner) && (
+            {(isApproved || isInUse) && onComplete && canManage && (
               <button
                 type="button"
                 onClick={() => onComplete(reservasi.id)}
                 className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-                title="Tandai ruangan telah selesai dipakai"
+                title="Tandai selesai lebih awal dari jadwal"
               >
                 <CheckCheck className="w-4 h-4" />
-                Selesai Pakai
+                Selesaikan Lebih Awal
               </button>
             )}
 
-            {(isPending || isApproved) && onCancel && (canManage || isOwner) && (
+            {isApproved && onCancel && (canManage || isOwner) && (
               <button
                 type="button"
                 onClick={() => onCancel(reservasi.id)}

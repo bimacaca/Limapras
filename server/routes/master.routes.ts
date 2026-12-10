@@ -3,6 +3,7 @@ import { query, queryOne, execute } from '../db/database.js';
 import { authenticateToken, requirePermission, AuthenticatedRequest } from '../auth/auth.js';
 import { logAudit } from '../services/audit.service.js';
 import { broadcastRuanganChange } from '../realtime.js';
+import { softDeleteRecord } from '../services/soft-delete.service.js';
 
 const router = express.Router();
 
@@ -126,7 +127,12 @@ router.delete('/kategori/:id', authenticateToken, requirePermission('master.mana
       return;
     }
 
-    execute('DELETE FROM kategori_barang WHERE id = ?', [id]);
+    const kategori = queryOne<{ id: string; nama: string; kode: string }>('SELECT * FROM kategori_barang WHERE id = ?', [id]);
+    if (!kategori) {
+      res.status(404).json({ error: 'Kategori tidak ditemukan.' });
+      return;
+    }
+    softDeleteRecord('kategori_barang', id, `${kategori.nama} (${kategori.kode})`, req.user!.id, req.user!.username);
     res.json({ message: 'Kategori berhasil dihapus.' });
   } catch (err: any) {
     res.status(500).json({ error: 'Gagal menghapus kategori.' });
@@ -236,7 +242,12 @@ router.delete('/gedung/:id', authenticateToken, requirePermission('master.manage
       return;
     }
 
-    execute('DELETE FROM gedung WHERE id = ?', [id]);
+    const gedung = queryOne<{ id: string; nama: string; kode: string }>('SELECT * FROM gedung WHERE id = ?', [id]);
+    if (!gedung) {
+      res.status(404).json({ error: 'Gedung tidak ditemukan.' });
+      return;
+    }
+    softDeleteRecord('gedung', id, `${gedung.nama} (${gedung.kode})`, req.user!.id, req.user!.username);
     broadcastRuanganChange('DELETE', { id }, 'Data gedung telah dihapus.');
     res.json({ message: 'Gedung berhasil dihapus.' });
   } catch (err: any) {
@@ -468,7 +479,7 @@ router.delete('/jurusan/:id', authenticateToken, (req: AuthenticatedRequest, res
       return;
     }
 
-    execute('DELETE FROM jurusan WHERE id = ?', [id]);
+    softDeleteRecord('jurusan', id, `${target.nama} (${target.singkatan})`, req.user?.id || 'system', req.user?.username || 'system');
 
     logAudit({
       userId: req.user?.id || 'system',

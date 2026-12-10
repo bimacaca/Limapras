@@ -20,8 +20,6 @@ import {
   Eye,
   Edit2,
   Trash2,
-  CheckCircle2,
-  XCircle,
   CheckCheck,
   Ban,
   Users,
@@ -114,17 +112,6 @@ export const RuanganView: React.FC = () => {
       showToast(err.message || 'Gagal menghapus ruangan.', 'error');
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleApproveReservation = async (id: string, status: 'APPROVED' | 'REJECTED') => {
-    try {
-      await api.post(`/ruangan/reservasi/${id}/approve`, { status });
-      showToast(status === 'APPROVED' ? 'Reservasi ruangan disetujui!' : 'Reservasi ditolak.', 'info');
-      setReservasiDetailModalOpen(false);
-      loadData();
-    } catch (err: any) {
-      showToast(err.message || 'Gagal memproses reservasi.', 'error');
     }
   };
 
@@ -364,25 +351,25 @@ export const RuanganView: React.FC = () => {
       header: 'Status',
       sortable: true,
       render: item => {
-        const isApproved = item.status === 'APPROVED';
-        const isPending = item.status === 'PENDING';
+        const isScheduled = item.status === 'APPROVED';
+        const isInUse = item.status === 'IN_USE';
         const isCompleted = item.status === 'COMPLETED';
         const isCancelled = item.status === 'CANCELLED';
         return (
           <span
             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-              isApproved
+              isScheduled
                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : isPending
-                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                : isCompleted
+                : isInUse
                 ? 'bg-blue-50 text-blue-800 border-blue-200'
+                : isCompleted
+                ? 'bg-slate-100 text-slate-700 border-slate-300'
                 : isCancelled
                 ? 'bg-slate-100 text-slate-700 border-slate-300'
                 : 'bg-rose-50 text-rose-800 border-rose-200'
             }`}
           >
-            {item.status === 'APPROVED' ? 'DISETUJUI' : item.status === 'PENDING' ? 'PENDING' : item.status === 'COMPLETED' ? 'SELESAI' : item.status === 'CANCELLED' ? 'BATAL' : item.status}
+            {item.status === 'APPROVED' ? 'TERJADWAL' : item.status === 'IN_USE' ? 'SEDANG DIGUNAKAN' : item.status === 'COMPLETED' ? 'SELESAI' : item.status === 'CANCELLED' ? 'BATAL' : item.status}
           </span>
         );
       }
@@ -406,36 +393,17 @@ export const RuanganView: React.FC = () => {
               <Eye className="w-4 h-4" />
             </button>
 
-            {item.status === 'PENDING' && canManage && (
-              <>
-                <button
-                  onClick={() => handleApproveReservation(item.id, 'APPROVED')}
-                  className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition-colors"
-                  title="Setujui Booking Ruangan"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => handleApproveReservation(item.id, 'REJECTED')}
-                  className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 transition-colors"
-                  title="Tolak Booking Ruangan"
-                >
-                  <XCircle className="w-4 h-4" />
-                </button>
-              </>
-            )}
-
-            {item.status === 'APPROVED' && (canManage || isOwner) && (
+            {(item.status === 'APPROVED' || item.status === 'IN_USE') && canManage && (
               <button
                 onClick={() => handleCompleteReservation(item.id)}
                 className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors"
-                title="Tandai Pemakaian Selesai"
+                title="Selesaikan pemakaian lebih awal"
               >
                 <CheckCheck className="w-4 h-4" />
               </button>
             )}
 
-            {(item.status === 'PENDING' || item.status === 'APPROVED') && (canManage || isOwner) && (
+            {item.status === 'APPROVED' && (canManage || isOwner) && (
               <button
                 onClick={() => handleCancelReservation(item.id)}
                 className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 transition-colors"
@@ -620,9 +588,9 @@ export const RuanganView: React.FC = () => {
                   className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white"
                 >
                   <option value="">Semua Status Reservasi</option>
-                  <option value="APPROVED">DISETUJUI / AKTIF</option>
-                  <option value="PENDING">MENUNGGU VERIFIKASI</option>
-                  <option value="COMPLETED">SELESAI DIPAKAI</option>
+                  <option value="APPROVED">TERJADWAL</option>
+                  <option value="IN_USE">SEDANG DIGUNAKAN</option>
+                  <option value="COMPLETED">SELESAI</option>
                   <option value="CANCELLED">DIBATALKAN</option>
                   <option value="REJECTED">DITOLAK</option>
                 </select>
@@ -702,7 +670,6 @@ export const RuanganView: React.FC = () => {
           setSelectedReservationDetail(null);
         }}
         reservasi={selectedReservationDetail}
-        onApprove={handleApproveReservation}
         onComplete={handleCompleteReservation}
         onCancel={handleCancelReservation}
         onDelete={handleDeleteReservation}

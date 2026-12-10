@@ -14,6 +14,7 @@ import {
   GraduationCap,
   Zap,
   UtensilsCrossed,
+  Trash2,
   X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -32,6 +33,7 @@ export type NavItemKey =
   | 'laporan'
   | 'audit'
   | 'users'
+  | 'recycle_bin'
   | 'pengaturan';
 
 interface SidebarProps {
@@ -73,10 +75,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { key: 'penempatan_kelas', label: 'Penempatan Kelas', icon: GraduationCap, permission: null },
     { key: 'kelistrikan_wifi', label: 'Kelistrikan & Wifi', icon: Zap, permission: null },
     { key: 'kantin', label: 'Kantin & Tenant', icon: UtensilsCrossed, permission: null },
-    { key: 'maintenance', label: 'Perbaikan', icon: Wrench, permission: 'maintenance.view' },
+    { key: 'maintenance', label: 'Pemeliharaan', icon: Wrench, permission: 'maintenance.view' },
     { key: 'laporan', label: 'Laporan & Rekap', icon: FileBarChart, permission: 'laporan.view' },
     { key: 'audit', label: 'Audit Log', icon: History, permission: 'audit.view' },
     { key: 'users', label: 'Hak Akses & Pengguna', icon: Users, permission: 'user.manage' },
+    { key: 'recycle_bin', label: 'Sampah & Pemulihan', icon: Trash2, permission: null, roles: ['ADMIN'] },
     { key: 'pengaturan', label: 'Pengaturan', icon: Settings, permission: null },
   ];
 

@@ -22,6 +22,7 @@ import { UsersView } from './components/users/UsersView';
 import { MasterDataView } from './components/master/MasterDataView';
 import { PenempatanKelasView } from './components/penempatan/PenempatanKelasView';
 import { KelistrikanWifiView } from './components/kelistrikan-wifi/KelistrikanWifiView';
+import { TrashView } from './components/trash/TrashView';
 
 const ALLOWED_LOAN_ROOM_ROLES: UserRole[] = [
   'ADMIN',
@@ -94,6 +95,8 @@ const AppContent: React.FC = () => {
         return <AuditLogView />;
       case 'users':
         return <UsersView />;
+      case 'recycle_bin':
+        return hasRole(['ADMIN']) ? <TrashView /> : <UnauthorizedCard feature="Sampah & Pemulihan Data" />;
       case 'pengaturan':
         return <MasterDataView />;
       default:

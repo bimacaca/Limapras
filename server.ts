@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { initializeSchema } from './server/db/schema.js';
 import { setupRealtimeServer } from './server/realtime.js';
 import { processOverdueLoans } from './server/services/overdue.service.js';
+import { processReservationStatuses } from './server/services/reservation-status.service.js';
 
 // Route Imports
 import authRoutes from './server/routes/auth.routes.js';
@@ -23,6 +24,7 @@ import importExportRoutes from './server/routes/import-export.routes.js';
 import penempatanRoutes from './server/routes/penempatan.routes.js';
 import kelistrikanWifiRoutes from './server/routes/kelistrikan-wifi.routes.js';
 import kantinRoutes from './server/routes/kantin.routes.js';
+import trashRoutes from './server/routes/trash.routes.js';
 import { seedDatabase } from './server/db/seed.js';
 
 async function startServer() {
@@ -35,8 +37,14 @@ async function startServer() {
 
   // Run initial overdue check and schedule periodic checking every 30 seconds
   await processOverdueLoans();
+  processReservationStatuses();
   setInterval(() => {
     processOverdueLoans().catch(err => console.error('Periodic overdue processing error:', err));
+    try {
+      processReservationStatuses();
+    } catch (err) {
+      console.error('Periodic room reservation status processing error:', err);
+    }
   }, 30000);
 
   // Middlewares
@@ -60,6 +68,7 @@ async function startServer() {
   app.use('/api/penempatan-kelas', penempatanRoutes);
   app.use('/api/kelistrikan-wifi', kelistrikanWifiRoutes);
   app.use('/api/kantin', kantinRoutes);
+  app.use('/api/trash', trashRoutes);
 
   // Health check endpoint
   app.get('/api/health', (req, res) => {

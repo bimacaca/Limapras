@@ -5,6 +5,31 @@ import initSqlJs, { Database, SqlValue } from 'sql.js';
 let dbInstance: Database | null = null;
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'limapras.db');
+const SOFT_DELETABLE_TABLES = new Set([
+  'barang',
+  'users',
+  'ruangan',
+  'kategori_barang',
+  'gedung',
+  'jurusan',
+  'reservasi_ruangan',
+  'penempatan_kelas',
+  'kelistrikan',
+  'wifi_access_points',
+  'kantin_kios',
+  'kantin_menu',
+  'kantin_inspeksi',
+  'kantin_tagihan'
+]);
+
+function excludeSoftDeletedRows(sql: string): string {
+  if (!/^\s*(SELECT|WITH)\b/i.test(sql)) return sql;
+
+  return sql.replace(/\b(FROM|JOIN)\s+([a-z_]\w*)\b/gi, (match, keyword: string, table: string) => {
+    if (!SOFT_DELETABLE_TABLES.has(table.toLowerCase())) return match;
+    return `${keyword} (SELECT * FROM ${table} WHERE deleted_at IS NULL)`;
+  });
+}
 
 export async function getDatabase(): Promise<Database> {
   if (dbInstance) {
@@ -84,10 +109,10 @@ export function normalizeParams(params: any[] = []): SqlValue[] {
   });
 }
 
-export function query<T = any>(sql: string, params: any[] = []): T[] {
+function runQuery<T>(sql: string, params: any[], filterDeleted: boolean): T[] {
   if (!dbInstance) throw new Error('Database not initialized');
   const normalized = normalizeParams(params);
-  const stmt = dbInstance.prepare(sql);
+  const stmt = dbInstance.prepare(filterDeleted ? excludeSoftDeletedRows(sql) : sql);
   stmt.bind(normalized);
   const rows: T[] = [];
   while (stmt.step()) {
@@ -96,6 +121,14 @@ export function query<T = any>(sql: string, params: any[] = []): T[] {
   }
   stmt.free();
   return rows;
+}
+
+export function query<T = any>(sql: string, params: any[] = []): T[] {
+  return runQuery<T>(sql, params, true);
+}
+
+export function queryIncludingDeleted<T = any>(sql: string, params: any[] = []): T[] {
+  return runQuery<T>(sql, params, false);
 }
 
 export const queryAll = query;

@@ -202,7 +202,7 @@ export const MaintenanceView: React.FC = () => {
             <Wrench className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-800">Pemeliharaan & Perbaikan Sarana</h2>
+            <h2 className="text-lg font-bold text-slate-800">Pemeliharaan Sarana</h2>
             <p className="text-xs text-slate-500">
               Pelaporan kerusakan aset, penugasan teknisi, estimasi suku cadang, dan pemulihan kondisi
             </p>

@@ -303,7 +303,7 @@ export interface ReservasiRuangan {
   tanggal: string; // YYYY-MM-DD
   jam_mulai: string; // HH:MM
   jam_selesai: string; // HH:MM
-  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'COMPLETED';
+  status: 'PENDING' | 'APPROVED' | 'IN_USE' | 'REJECTED' | 'CANCELLED' | 'COMPLETED';
   disetujui_oleh?: string;
   approver_nama?: string;
   catatan?: string;

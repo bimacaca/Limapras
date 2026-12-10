@@ -2,6 +2,7 @@ import express from 'express';
 import { query, queryOne } from '../db/database.js';
 import { authenticateToken, requirePermission, AuthenticatedRequest } from '../auth/auth.js';
 import { processOverdueLoans } from '../services/overdue.service.js';
+import { getJakartaDate } from '../services/reservation-status.service.js';
 
 const router = express.Router();
 
@@ -72,13 +73,13 @@ router.get('/dashboard', authenticateToken, async (req: AuthenticatedRequest, re
 
     // Room Reservations
     const totalRooms = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM ruangan WHERE active = 1')?.count || 0;
-    const today = new Date().toISOString().split('T')[0];
+    const today = getJakartaDate();
     const todayReservations = query(
       `SELECT res.*, r.nama as ruangan_nama, u.full_name as pemohon_nama 
        FROM reservasi_ruangan res
        JOIN ruangan r ON res.ruangan_id = r.id
        JOIN users u ON res.pemohon_id = u.id
-       WHERE res.tanggal = ? AND res.status = 'APPROVED'
+       WHERE res.tanggal = ? AND res.status IN ('APPROVED', 'IN_USE')
        ORDER BY res.jam_mulai ASC`,
       [today]
     );

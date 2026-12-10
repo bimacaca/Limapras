@@ -553,7 +553,7 @@ export const MasterDataView: React.FC = () => {
           }`}
         >
           <GraduationCap className="w-4 h-4" />
-          Program Keahlian (Jurusan) ({jurusanList.length})
+          Konsentrasi Keahlian (Jurusan) ({jurusanList.length})
         </button>
 
         <button

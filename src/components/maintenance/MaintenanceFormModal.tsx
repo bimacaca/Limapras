@@ -215,7 +215,7 @@ export const MaintenanceFormModal: React.FC<MaintenanceFormModalProps> = ({
 
             <div className="sm:col-span-2">
               <label className="block font-semibold text-slate-700 mb-1">
-                Deskripsi Gejala / Kronologi Kerusakan <span className="text-rose-500">*</span>
+                Deskripsi Kerusakan <span className="text-rose-500">*</span>
               </label>
               <textarea
                 rows={2}

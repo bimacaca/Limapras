@@ -127,13 +127,6 @@ export const PeminjamanDetailModal: React.FC<PeminjamanDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrintBAST}
-              className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 shadow-xs transition-colors flex items-center gap-1.5"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Cetak Bukti Pinjam
-            </button>
 
             {/* If borrower has borrowed status, can request extension */}
             {isBorrower && loan.status === 'BORROWED' && onOpenPerpanjangan && (

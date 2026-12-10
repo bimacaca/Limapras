@@ -1,8 +1,10 @@
 import express from 'express';
-import { query, queryOne, execute, runTransaction } from '../db/database.js';
+import { v4 as uuidv4 } from 'uuid';
+import { query, queryOne, queryIncludingDeleted, execute, runTransaction } from '../db/database.js';
 import { authenticateToken, requirePermission, AuthenticatedRequest } from '../auth/auth.js';
 import { logAudit } from '../services/audit.service.js';
 import { broadcastBarangChange } from '../realtime.js';
+import { softDeleteRecord } from '../services/soft-delete.service.js';
 
 const router = express.Router();
 
@@ -238,66 +240,104 @@ router.post('/', authenticateToken, requirePermission('barang.create'), (req: Au
       penanggung_jawab_id,
       pengadaan_id,
       keterangan,
-      foto_url
+      foto_url,
+      jumlah_unit
     } = req.body;
 
-    if (!id_barang || !kode_barang || !nama_barang || !kategori_id || !ruangan_id || !tahun_perolehan) {
-      res.status(400).json({ error: 'Field wajib (ID Barang, Kode Barang, Nama, Kategori, Ruangan, Tahun) belum diisi lengkap.' });
+    if (!kode_barang || !nama_barang || !kategori_id || !ruangan_id || !tahun_perolehan) {
+      res.status(400).json({ error: 'Field wajib (Kode Barang, Nama, Kategori, Ruangan, Tahun) belum diisi lengkap.' });
       return;
     }
 
-    // Check duplicate ID Barang
-    const existing = queryOne<{ id: string }>('SELECT id FROM barang WHERE id_barang = ?', [id_barang]);
-    if (existing) {
-      res.status(400).json({ error: `ID Barang '${id_barang}' sudah digunakan oleh aset lain. ID Barang harus unik per unit.` });
+    const unitCount = jumlah_unit === undefined ? 1 : Number(jumlah_unit);
+    if (!Number.isInteger(unitCount) || unitCount < 1 || unitCount > 100) {
+      res.status(400).json({ error: 'Jumlah unit harus berupa bilangan bulat antara 1 dan 100.' });
       return;
     }
 
-    const newId = `ast-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const requestedId = String(id_barang || '').trim();
+    const usedRegistrationIds = new Set(
+      queryIncludingDeleted<{ id_barang: string }>('SELECT id_barang FROM barang')
+        .map(item => item.id_barang.toLowerCase())
+    );
+    if (requestedId && usedRegistrationIds.has(requestedId.toLowerCase())) {
+      res.status(400).json({ error: `ID Barang '${requestedId}' sudah digunakan oleh aset lain. ID Barang harus unik per unit.` });
+      return;
+    }
+
+    const currentYear = new Date().getFullYear();
+    let lastSequence = 0;
+    const standardIdPattern = new RegExp(`^INV-${currentYear}-(\\d+)$`, 'i');
+    for (const existingId of usedRegistrationIds) {
+      const match = existingId.match(standardIdPattern);
+      if (match) lastSequence = Math.max(lastSequence, Number(match[1]));
+    }
+
+    if (requestedId) usedRegistrationIds.add(requestedId.toLowerCase());
+    const registrationIds: string[] = [];
+    for (let index = 0; index < unitCount; index++) {
+      if (index === 0 && requestedId) {
+        registrationIds.push(requestedId);
+        continue;
+      }
+
+      let generatedId = '';
+      do {
+        lastSequence++;
+        generatedId = `INV-${currentYear}-${String(lastSequence).padStart(6, '0')}`;
+      } while (usedRegistrationIds.has(generatedId.toLowerCase()));
+      usedRegistrationIds.add(generatedId.toLowerCase());
+      registrationIds.push(generatedId);
+    }
+
     const total_harga = Number(harga_satuan) || 0;
+    const createdItems: Array<{ id: string; id_barang: string }> = [];
 
     runTransaction(() => {
-      execute(
-        `INSERT INTO barang (
-          id, id_barang, kode_barang, nama_barang, kategori_id, merk, tipe, spesifikasi,
-          nomor_sertifikat, nomor_pabrik, nomor_chasis, nomor_mesin, nomor_polisi,
-          bahan, ukuran, konstruksi, panjang, lebar, tinggi, satuan,
-          tahun_perolehan, tanggal_perolehan, cara_perolehan, sumber_dana,
-          harga_satuan, total_harga, kondisi, status_aset, status_operasional,
-          is_borrowable, ruangan_id, posisi, penanggung_jawab_id, pengadaan_id,
-          keterangan, foto_url, active
-        ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
-          ?, ?, 1
-        )`,
-        [
-          newId, id_barang, kode_barang, nama_barang, kategori_id, merk || null, tipe || null, spesifikasi || null,
-          nomor_sertifikat || null, nomor_pabrik || null, nomor_chasis || null, nomor_mesin || null, nomor_polisi || null,
-          bahan || null, ukuran || null, konstruksi || null, panjang || null, lebar || null, tinggi || null, satuan,
-          Number(tahun_perolehan), tanggal_perolehan || new Date().toISOString().split('T')[0], cara_perolehan, sumber_dana,
-          Number(harga_satuan), total_harga, kondisi, status_aset, status_operasional,
-          Number(is_borrowable), ruangan_id, posisi || null, penanggung_jawab_id || null, pengadaan_id || null,
-          keterangan || null, foto_url || null
-        ]
-      );
+      for (const registrationId of registrationIds) {
+        const newId = uuidv4();
+        execute(
+          `INSERT INTO barang (
+            id, id_barang, kode_barang, nama_barang, kategori_id, merk, tipe, spesifikasi,
+            nomor_sertifikat, nomor_pabrik, nomor_chasis, nomor_mesin, nomor_polisi,
+            bahan, ukuran, konstruksi, panjang, lebar, tinggi, satuan,
+            tahun_perolehan, tanggal_perolehan, cara_perolehan, sumber_dana,
+            harga_satuan, total_harga, kondisi, status_aset, status_operasional,
+            is_borrowable, ruangan_id, posisi, penanggung_jawab_id, pengadaan_id,
+            keterangan, foto_url, active
+          ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, 1
+          )`,
+          [
+            newId, registrationId, kode_barang, nama_barang, kategori_id, merk || null, tipe || null, spesifikasi || null,
+            nomor_sertifikat || null, nomor_pabrik || null, nomor_chasis || null, nomor_mesin || null, nomor_polisi || null,
+            bahan || null, ukuran || null, konstruksi || null, panjang || null, lebar || null, tinggi || null, satuan,
+            Number(tahun_perolehan), tanggal_perolehan || new Date().toISOString().split('T')[0], cara_perolehan, sumber_dana,
+            Number(harga_satuan), total_harga, kondisi, status_aset, status_operasional,
+            Number(is_borrowable), ruangan_id, posisi || null, penanggung_jawab_id || null, pengadaan_id || null,
+            keterangan || null, foto_url || null
+          ]
+        );
 
-      // Add asset history
-      execute(
-        `INSERT INTO asset_history (id, barang_id, event_type, deskripsi, user_id)
-         VALUES (?, ?, ?, ?, ?)`,
-        [
-          `hist-${Date.now()}`,
-          newId,
-          'DIBUAT',
-          `Aset ${nama_barang} (${id_barang}) berhasil didaftarkan oleh ${req.user!.full_name}.`,
-          req.user!.id
-        ]
-      );
+        execute(
+          `INSERT INTO asset_history (id, barang_id, event_type, deskripsi, user_id)
+           VALUES (?, ?, ?, ?, ?)`,
+          [
+            uuidv4(),
+            newId,
+            'DIBUAT',
+            `Aset ${nama_barang} (${registrationId}) berhasil didaftarkan oleh ${req.user!.full_name}.`,
+            req.user!.id
+          ]
+        );
+        createdItems.push({ id: newId, id_barang: registrationId });
+      }
     });
 
     logAudit({
@@ -307,17 +347,24 @@ router.post('/', authenticateToken, requirePermission('barang.create'), (req: Au
       action: 'CREATE',
       module: 'Inventaris',
       entity: 'barang',
-      entityId: newId,
+      entityId: createdItems[0].id,
       ipAddress: req.ip,
       userAgent: req.get('User-Agent'),
-      newValue: { id_barang, nama_barang, kondisi, ruangan_id },
+      newValue: { id_barang: registrationIds[0], registration_ids: registrationIds, nama_barang, kondisi, ruangan_id },
       status: 'SUCCESS',
-      reason: 'Penambahan aset baru ke sistem'
+      reason: `Penambahan ${unitCount} aset baru ke sistem`
     });
 
-    broadcastBarangChange('CREATE', { id: newId, id_barang, nama_barang, kondisi, ruangan_id }, `Barang baru '${nama_barang}' (${id_barang}) telah didaftarkan.`);
+    createdItems.forEach(item => {
+      broadcastBarangChange('CREATE', { id: item.id, id_barang: item.id_barang, nama_barang, kondisi, ruangan_id }, `Barang baru '${nama_barang}' (${item.id_barang}) telah didaftarkan.`);
+    });
 
-    res.status(201).json({ message: 'Data aset berhasil ditambahkan.', id: newId });
+    res.status(201).json({
+      message: unitCount === 1 ? 'Data aset berhasil ditambahkan.' : `${unitCount} data aset berhasil ditambahkan.`,
+      id: createdItems[0].id,
+      ids: createdItems.map(item => item.id),
+      registration_ids: registrationIds
+    });
   } catch (err: any) {
     console.error('Error creating barang:', err);
     res.status(500).json({ error: err.message || 'Gagal menyimpan data aset.' });
@@ -596,7 +643,10 @@ router.delete('/:id', authenticateToken, requirePermission('barang.delete'), (re
     }
 
     runTransaction(() => {
-      execute('UPDATE barang SET active = 0, status_operasional = "Dihapuskan", updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
+      softDeleteRecord('barang', id, `${item.nama_barang} (${item.id_barang})`, req.user!.id, req.user!.username, {
+        active: 1,
+        status_operasional: item.status_operasional
+      });
       
       execute(
         `INSERT INTO asset_history (id, barang_id, event_type, deskripsi, user_id)

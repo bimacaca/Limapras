@@ -43,6 +43,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     laporan: 'Laporan & Rekapitulasi',
     audit: 'Jejak Audit & Integritas Data',
     users: 'Manajemen Pengguna & RBAC',
+    recycle_bin: 'Sampah & Pemulihan Data',
     pengaturan: 'Pengaturan Sistem & Sekolah'
   };
 

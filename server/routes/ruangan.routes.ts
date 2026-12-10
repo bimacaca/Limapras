@@ -4,6 +4,8 @@ import { authenticateToken, requirePermission, requireAnyRole, AuthenticatedRequ
 import { logAudit } from '../services/audit.service.js';
 import { createNotification, notifyUsersByRole } from '../services/notification.service.js';
 import { broadcastRuanganChange, broadcastReservasiChange } from '../realtime.js';
+import { softDeleteRecord } from '../services/soft-delete.service.js';
+import { processReservationStatuses } from '../services/reservation-status.service.js';
 
 const router = express.Router();
 
@@ -61,6 +63,7 @@ router.get('/', (req, res) => {
 // GET /api/ruangan/:id
 router.get('/:id', authenticateToken, (req, res) => {
   try {
+    processReservationStatuses();
     const { id } = req.params;
 
     const room = queryOne(
@@ -94,7 +97,7 @@ router.get('/:id', authenticateToken, (req, res) => {
       `SELECT res.*, u.full_name as pemohon_nama, u.department as pemohon_unit
        FROM reservasi_ruangan res
        JOIN users u ON res.pemohon_id = u.id
-       WHERE res.ruangan_id = ? AND res.status IN ('APPROVED', 'PENDING')
+       WHERE res.ruangan_id = ? AND res.status IN ('APPROVED', 'PENDING', 'IN_USE')
        ORDER BY res.tanggal ASC, res.jam_mulai ASC`,
       [room.id]
     );
@@ -218,7 +221,7 @@ router.delete('/:id', authenticateToken, (req: AuthenticatedRequest, res) => {
       return;
     }
 
-    const old = queryOne<{ id: string; nama: string; kode: string }>('SELECT * FROM ruangan WHERE id = ?', [id]);
+    const old = queryOne<{ id: string; nama: string; kode: string; active: number; status: string }>('SELECT * FROM ruangan WHERE id = ?', [id]);
     if (!old) {
       res.status(404).json({ error: 'Ruangan tidak ditemukan.' });
       return;
@@ -228,11 +231,19 @@ router.delete('/:id', authenticateToken, (req: AuthenticatedRequest, res) => {
     const activeAssets = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM barang WHERE ruangan_id = ? AND active = 1', [id]);
     if (activeAssets && activeAssets.count > 0) {
       // Soft-archive by changing status to NONAKTIF
+      softDeleteRecord('ruangan', id, `${old.nama} (${old.kode})`, req.user!.id, req.user!.username, {
+        active: old.active,
+        status: old.status
+      });
       execute("UPDATE ruangan SET status = 'NONAKTIF', active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [id]);
       res.json({ message: `Ruangan ${old.nama} dinonaktifkan karena masih terdapat ${activeAssets.count} aset terdaftar di dalamnya.` });
       return;
     }
 
+    softDeleteRecord('ruangan', id, `${old.nama} (${old.kode})`, req.user!.id, req.user!.username, {
+      active: old.active,
+      status: old.status
+    });
     execute('UPDATE ruangan SET active = 0, status = "NONAKTIF" WHERE id = ?', [id]);
 
     logAudit({
@@ -263,6 +274,7 @@ router.delete('/:id', authenticateToken, (req: AuthenticatedRequest, res) => {
 // GET /api/ruangan/reservasi/jadwal & /api/ruangan/reservasi/list (Calendar Schedule Feeder & List)
 const getReservasiHandler = (req: express.Request, res: express.Response) => {
   try {
+    processReservationStatuses();
     const { ruangan_id, start_date, end_date } = req.query;
 
     let sql = `
@@ -321,7 +333,7 @@ const handleUpdateReservationStatus = (req: AuthenticatedRequest, res: express.R
 
     const targetStatus = status || 'APPROVED';
     const isOwner = resv.pemohon_id === req.user?.id;
-    const isOperator = req.user?.role_name === 'ADMIN' || req.user?.role_name === 'OPERATOR' || req.user?.role_name === 'TENAGA_TEKNIS_TU';
+    const isOperator = req.user?.role_name === 'ADMIN' || req.user?.role_name === 'OPERATOR' || req.user?.role_name === 'TENAGA_TEKNIS_TU' || req.user?.role_name === 'WAKIL_KEPALA_SEKOLAH';
 
     if (targetStatus === 'CANCELLED') {
       if (!isOwner && !isOperator) {
@@ -404,7 +416,7 @@ router.delete('/reservasi/:id', authenticateToken, (req: AuthenticatedRequest, r
       return;
     }
 
-    execute('DELETE FROM reservasi_ruangan WHERE id = ?', [id]);
+    softDeleteRecord('reservasi_ruangan', id, `Reservasi ${resv.nomor_reservasi}`, req.user!.id, req.user!.username);
 
     logAudit({
       userId: req.user!.id,
@@ -473,7 +485,7 @@ router.post('/reservasi', authenticateToken, requirePermission('ruangan.book'), 
        JOIN users u ON res.pemohon_id = u.id
        WHERE res.ruangan_id = ?
          AND res.tanggal = ?
-         AND res.status IN ('APPROVED', 'PENDING')
+         AND res.status IN ('APPROVED', 'PENDING', 'IN_USE')
          AND (res.jam_mulai < ? AND res.jam_selesai > ?)
        LIMIT 1`,
       [ruangan_id, tanggal, jam_selesai, jam_mulai]
@@ -499,9 +511,7 @@ router.post('/reservasi', authenticateToken, requirePermission('ruangan.book'), 
     const nomorReservasi = `RSV-${year}-${String(nextNum).padStart(3, '0')}`;
     const reservationId = `rsv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
 
-    // Auto-approve if operator or admin, else set PENDING or APPROVED per school policy
-    const isAutoApproved = req.user!.role_name === 'ADMIN' || req.user!.role_name === 'OPERATOR';
-    const initStatus = isAutoApproved ? 'APPROVED' : 'APPROVED'; // default approved if no conflicts
+    const initStatus = 'APPROVED';
 
     execute(
       `INSERT INTO reservasi_ruangan (
@@ -509,9 +519,11 @@ router.post('/reservasi', authenticateToken, requirePermission('ruangan.book'), 
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         reservationId, nomorReservasi, ruangan_id, req.user!.id, tujuan, tanggal, jam_mulai, jam_selesai,
-        initStatus, isAutoApproved ? req.user!.id : null, catatan || null
+        initStatus, null, catatan || null
       ]
     );
+    processReservationStatuses();
+    const savedReservation = queryOne<{ status: string }>('SELECT status FROM reservasi_ruangan WHERE id = ?', [reservationId]);
 
     notifyUsersByRole(
       'OPERATOR',
@@ -531,17 +543,18 @@ router.post('/reservasi', authenticateToken, requirePermission('ruangan.book'), 
       entityId: reservationId,
       ipAddress: req.ip,
       userAgent: req.get('User-Agent'),
-      newValue: { nomorReservasi, ruangan_id, tanggal, jam_mulai, jam_selesai, tujuan },
+      newValue: { nomorReservasi, ruangan_id, tanggal, jam_mulai, jam_selesai, tujuan, status: savedReservation?.status },
       status: 'SUCCESS',
       reason: 'Reservasi penggunaan ruangan'
     });
 
-    broadcastReservasiChange('CREATE', { id: reservationId, nomor_reservasi: nomorReservasi, ruangan_id, tanggal, jam_mulai, jam_selesai }, `Reservasi baru diajukan untuk ruangan ${room.nama} (${tanggal}).`);
+    broadcastReservasiChange('CREATE', { id: reservationId, nomor_reservasi: nomorReservasi, ruangan_id, tanggal, jam_mulai, jam_selesai, status: savedReservation?.status }, `Reservasi ruangan ${room.nama} (${tanggal}) langsung terjadwal tanpa menunggu persetujuan.`);
 
     res.status(201).json({
-      message: `Reservasi ruangan berhasil dibuat (${nomorReservasi}). Jadwal tidak bentrok.`,
+      message: `Reservasi ruangan berhasil dibuat (${nomorReservasi}) dan langsung terjadwal tanpa persetujuan.`,
       id: reservationId,
-      nomor_reservasi: nomorReservasi
+      nomor_reservasi: nomorReservasi,
+      status: savedReservation?.status
     });
   } catch (err: any) {
     console.error('Error reserving room:', err);

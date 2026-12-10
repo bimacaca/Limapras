@@ -1,9 +1,10 @@
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { query, queryOne, execute } from '../db/database.js';
+import { query, queryOne, execute, runTransaction } from '../db/database.js';
 import { authenticateToken, requirePermission, AuthenticatedRequest } from '../auth/auth.js';
 import { logAudit } from '../services/audit.service.js';
 import { broadcastRealtimeEvent } from '../realtime.js';
+import { softDeleteRecord } from '../services/soft-delete.service.js';
 
 const router = express.Router();
 
@@ -269,7 +270,7 @@ router.delete('/kelistrikan/:id', authenticateToken, (req: AuthenticatedRequest,
       return res.status(404).json({ error: 'Data tidak ditemukan.' });
     }
 
-    execute('DELETE FROM kelistrikan WHERE id = ?', [id]);
+    softDeleteRecord('kelistrikan', id, `${old.kode} - ${old.nama}`, req.user!.id, req.user!.username);
 
     logAudit({
       user_id: req.user!.id,
@@ -604,7 +605,7 @@ router.delete('/wifi/:id', authenticateToken, (req: AuthenticatedRequest, res) =
       return res.status(404).json({ error: 'Data tidak ditemukan.' });
     }
 
-    execute('DELETE FROM wifi_access_points WHERE id = ?', [id]);
+    softDeleteRecord('wifi_access_points', id, `${old.kode} - ${old.ssid}`, req.user!.id, req.user!.username);
 
     logAudit({
       user_id: req.user!.id,
@@ -682,10 +683,12 @@ router.get('/summary', authenticateToken, (req, res) => {
 // POST /api/kelistrikan-wifi/seed-default
 router.post('/seed-default', authenticateToken, async (req: AuthenticatedRequest, res) => {
   try {
-    const { getDatabase } = await import('../db/database.js');
-    const db = await getDatabase();
-    db.run('DELETE FROM kelistrikan;');
-    db.run('DELETE FROM wifi_access_points;');
+    const powerRows = query<{ id: string; kode: string; nama: string }>('SELECT id, kode, nama FROM kelistrikan');
+    const wifiRows = query<{ id: string; kode: string; ssid: string }>('SELECT id, kode, ssid FROM wifi_access_points');
+    runTransaction(() => {
+      powerRows.forEach(row => softDeleteRecord('kelistrikan', row.id, `${row.kode} - ${row.nama}`, req.user!.id, req.user!.username));
+      wifiRows.forEach(row => softDeleteRecord('wifi_access_points', row.id, `${row.kode} - ${row.ssid}`, req.user!.id, req.user!.username));
+    });
 
     logAudit({
       user_id: req.user!.id,

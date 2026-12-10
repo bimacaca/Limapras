@@ -204,7 +204,7 @@ export const BarangFormModal: React.FC<BarangFormModalProps> = ({
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-indigo-600" />
               <div>
-                <div className="text-xs font-bold text-slate-800">Registrasi Massal (Batch Mode)</div>
+                <div className="text-xs font-bold text-slate-800">Registrasi Massal</div>
                 <div className="text-[11px] text-slate-500">
                   Buat beberapa unit identik sekaligus dengan ID unik otomatis
                 </div>
@@ -218,7 +218,7 @@ export const BarangFormModal: React.FC<BarangFormModalProps> = ({
                   onChange={e => setIsBatch(e.target.checked)}
                   className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
                 />
-                Aktifkan Batch
+                Aktifkan Massal
               </label>
               {isBatch && (
                 <input

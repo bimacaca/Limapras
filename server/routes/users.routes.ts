@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { query, queryOne, execute, runTransaction } from '../db/database.js';
 import { authenticateToken, requirePermission, AuthenticatedRequest } from '../auth/auth.js';
 import { logAudit } from '../services/audit.service.js';
+import { softDeleteRecord } from '../services/soft-delete.service.js';
 
 const router = express.Router();
 
@@ -142,12 +143,13 @@ router.delete('/:id', authenticateToken, requirePermission('user.manage'), (req:
       return;
     }
 
-    const user = queryOne<{ id: string; full_name: string; username: string }>('SELECT id, full_name, username FROM users WHERE id = ?', [id]);
+    const user = queryOne<{ id: string; full_name: string; username: string; status: string }>('SELECT id, full_name, username, status FROM users WHERE id = ?', [id]);
     if (!user) {
       res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
       return;
     }
 
+    softDeleteRecord('users', id, `${user.full_name} (@${user.username})`, req.user!.id, req.user!.username, { status: user.status });
     execute("UPDATE users SET status = 'INACTIVE', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [id]);
 
     logAudit({

@@ -601,4 +601,42 @@ export async function initializeSchema() {
   `;
 
   db.run(schemaSql);
+
+  const softDeletableTables = [
+    'barang',
+    'users',
+    'ruangan',
+    'kategori_barang',
+    'gedung',
+    'jurusan',
+    'reservasi_ruangan',
+    'penempatan_kelas',
+    'kelistrikan',
+    'wifi_access_points',
+    'kantin_kios',
+    'kantin_menu',
+    'kantin_inspeksi',
+    'kantin_tagihan'
+  ];
+
+  for (const table of softDeletableTables) {
+    const columns = db.exec(`PRAGMA table_info(${table})`)[0]?.values ?? [];
+    if (!columns.some(column => column[1] === 'deleted_at')) {
+      db.run(`ALTER TABLE ${table} ADD COLUMN deleted_at TEXT`);
+    }
+  }
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS deleted_records (
+      id TEXT PRIMARY KEY,
+      entity TEXT NOT NULL,
+      record_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      deleted_by TEXT NOT NULL,
+      deleted_by_username TEXT NOT NULL,
+      deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      restore_data TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS idx_deleted_records_deleted_at ON deleted_records(deleted_at);
+  `);
 }
